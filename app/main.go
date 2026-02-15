@@ -35,7 +35,8 @@ func main() {
 
 	// tool map to make referencing o(1)
 	tools := map[string]utils.ToolCall{
-		filesystem.ReadToolName: &filesystem.ReadTool{},
+		filesystem.ReadToolName:  &filesystem.ReadTool{},
+		filesystem.WriteToolName: &filesystem.WriteTool{},
 	}
 
 	messages := []openai.ChatCompletionMessageParamUnion{
@@ -58,6 +59,9 @@ func main() {
 				Tools: []openai.ChatCompletionToolUnionParam{
 					{
 						OfFunction: filesystem.ReadToolFunction,
+					},
+					{
+						OfFunction: filesystem.WriteToolFunction,
 					},
 				},
 			},
@@ -113,6 +117,8 @@ func main() {
 	//	json, _ := message.MarshalJSON()
 	//	fmt.Println(string(json))
 	//}
+	//
+	//fmt.Println("================")
 
 	fmt.Println(output)
 }
