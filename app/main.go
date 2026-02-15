@@ -38,51 +38,79 @@ func main() {
 		filesystem.ReadToolName: &filesystem.ReadTool{},
 	}
 
-	resp, err := client.Chat.Completions.New(context.Background(),
-		openai.ChatCompletionNewParams{
-			Model: "anthropic/claude-haiku-4.5",
-			Messages: []openai.ChatCompletionMessageParamUnion{
-				{
-					OfUser: &openai.ChatCompletionUserMessageParam{
-						Content: openai.ChatCompletionUserMessageParamContentUnion{
-							OfString: openai.String(prompt),
-						},
-					},
-				},
-			},
-			Tools: []openai.ChatCompletionToolUnionParam{
-				{
-					OfFunction: filesystem.ReadToolFunction,
+	messages := []openai.ChatCompletionMessageParamUnion{
+		{
+			OfUser: &openai.ChatCompletionUserMessageParam{
+				Content: openai.ChatCompletionUserMessageParamContentUnion{
+					OfString: openai.String(prompt),
 				},
 			},
 		},
-	)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
-	if len(resp.Choices) == 0 {
-		panic("No choices in response")
 	}
 
-	// just using the first choice
 	output := ""
-	firstChoice := resp.Choices[0]
-	if len(firstChoice.Message.ToolCalls) == 0 {
-		output = firstChoice.Message.Content
-	} else {
-		// do the tool call
-		firstTool := firstChoice.Message.ToolCalls[0]
-		tool := tools[firstTool.Function.Name]
-		if tool == nil {
-			panic("Tool not found") // todo - less intrusive error handling
+	// todo: for safety, could add a limit to the number of iterations
+	for {
+		resp, err := client.Chat.Completions.New(context.Background(),
+			openai.ChatCompletionNewParams{
+				Model:    "anthropic/claude-haiku-4.5",
+				Messages: messages,
+				Tools: []openai.ChatCompletionToolUnionParam{
+					{
+						OfFunction: filesystem.ReadToolFunction,
+					},
+				},
+			},
+		)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		if len(resp.Choices) == 0 {
+			panic("No choices in response")
 		}
 
-		resp, err := tool.Call(firstTool.Function.Arguments)
-		if err != nil {
-			panic(err) // todo - less intrusive error handling
+		firstChoice := resp.Choices[0]
+
+		assistantMessage := firstChoice.Message.ToAssistantMessageParam()
+		messages = append(messages, openai.ChatCompletionMessageParamUnion{
+			OfAssistant: &assistantMessage,
+		})
+
+		if len(firstChoice.Message.ToolCalls) == 0 {
+			// once no tool calls are done, we reached final output
+			output = firstChoice.Message.Content
+			break
+		} else {
+			for _, toolCall := range firstChoice.Message.ToolCalls {
+				tool := tools[toolCall.Function.Name]
+				if tool == nil {
+					// todo - less intrusive error handling
+					panic(fmt.Sprintf("Tool '%s' not found", toolCall.Function.Name))
+				}
+
+				resp, err := tool.Call(toolCall.Function.Arguments)
+				if err != nil {
+					// todo - less intrusive error handling
+					panic(fmt.Sprintf("Error calling tool '%s': %v", toolCall.Function.Name, err))
+				}
+
+				messages = append(messages, openai.ChatCompletionMessageParamUnion{
+					OfTool: &openai.ChatCompletionToolMessageParam{
+						Role:       "tool",
+						ToolCallID: toolCall.ID,
+						Content: openai.ChatCompletionToolMessageParamContentUnion{
+							OfString: openai.String(resp),
+						},
+					},
+				})
+			}
 		}
-		output = resp
 	}
+	//for _, message := range messages {
+	//	json, _ := message.MarshalJSON()
+	//	fmt.Println(string(json))
+	//}
+
 	fmt.Println(output)
 }

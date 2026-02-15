@@ -68,6 +68,4 @@ var ReadToolFunction = &openai.ChatCompletionFunctionToolParam{
 			},
 		},
 	},
-	// todo: in python we could add a function invoke in the dunction definition, but looks like we can't in go or its done in a different manner?
-	// currently manually calling the tools seems like extra work and management
 }
