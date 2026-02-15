@@ -107,6 +107,8 @@ func main() {
 			}
 		}
 	}
+
+	// printing message history for debugging purposes
 	//for _, message := range messages {
 	//	json, _ := message.MarshalJSON()
 	//	fmt.Println(string(json))
