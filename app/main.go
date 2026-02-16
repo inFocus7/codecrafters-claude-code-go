@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/codecrafters-io/claude-code-starter-go/tools/filesystem"
+	osTools "github.com/codecrafters-io/claude-code-starter-go/tools/os"
 	"github.com/codecrafters-io/claude-code-starter-go/utils"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -37,6 +38,7 @@ func main() {
 	tools := map[string]utils.ToolCall{
 		filesystem.ReadToolName:  &filesystem.ReadTool{},
 		filesystem.WriteToolName: &filesystem.WriteTool{},
+		osTools.BashToolName:     &osTools.BashTool{},
 	}
 
 	messages := []openai.ChatCompletionMessageParamUnion{
@@ -63,6 +65,9 @@ func main() {
 					{
 						OfFunction: filesystem.WriteToolFunction,
 					},
+					{
+						OfFunction: osTools.BashToolFunction,
+					},
 				},
 			},
 		)
@@ -87,27 +92,38 @@ func main() {
 			break
 		} else {
 			for _, toolCall := range firstChoice.Message.ToolCalls {
+				callMessage := openai.ChatCompletionMessageParamUnion{
+					OfTool: &openai.ChatCompletionToolMessageParam{
+						Role:       "tool",
+						ToolCallID: toolCall.ID,
+					},
+				}
+
 				tool := tools[toolCall.Function.Name]
 				if tool == nil {
-					// todo - less intrusive error handling
-					panic(fmt.Sprintf("Tool '%s' not found", toolCall.Function.Name))
+					callMessage.OfTool.Content.OfArrayOfContentParts = []openai.ChatCompletionContentPartTextParam{
+						{
+							Type: "error",
+							Text: fmt.Sprintf("tool '%s' not found", toolCall.Function.Name),
+						},
+					}
+					messages = append(messages, callMessage)
+					continue
 				}
 
 				resp, err := tool.Call(toolCall.Function.Arguments)
 				if err != nil {
-					// todo - less intrusive error handling
-					panic(fmt.Sprintf("Error calling tool '%s': %v", toolCall.Function.Name, err))
+					callMessage.OfTool.Content.OfArrayOfContentParts = []openai.ChatCompletionContentPartTextParam{
+						{
+							Type: "error",
+							Text: err.Error(),
+						},
+					}
+				} else {
+					callMessage.OfTool.Content.OfString = openai.String(resp)
 				}
 
-				messages = append(messages, openai.ChatCompletionMessageParamUnion{
-					OfTool: &openai.ChatCompletionToolMessageParam{
-						Role:       "tool",
-						ToolCallID: toolCall.ID,
-						Content: openai.ChatCompletionToolMessageParamContentUnion{
-							OfString: openai.String(resp),
-						},
-					},
-				})
+				messages = append(messages, callMessage)
 			}
 		}
 	}
@@ -116,8 +132,8 @@ func main() {
 	//for _, message := range messages {
 	//	json, _ := message.MarshalJSON()
 	//	fmt.Println(string(json))
+	//	fmt.Println()
 	//}
-	//
 	//fmt.Println("================")
 
 	fmt.Println(output)
